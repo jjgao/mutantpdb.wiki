@@ -16,20 +16,30 @@ List<String> pdb_ids = mutations.select("pdbId").distinct().map(new MapFunction<
         return row.getString(0);
     }
 }, Encoders.STRING()).collectAsList();
-System.out.println(pdb_ids);
+// Need to create a mutable list so that we can remove missing pdbs
+HashSet<String> pdb_ids_set = new HashSet<String>(pdb_ids);
+pdb_ids_set.remove("4ZWH");
+pdb_ids_set.remove("4ZWK");
+pdb_ids_set.remove("5BPR");
+pdb_ids_set.remove("5BNU");
+System.out.println(pdb_ids_set);
 
 // Get a list of pdb chain ids (e.g. '1PES.C')
-List<String> pdb_chains_ids = mutations.select("pdbId", "chainId").distinct().map(new MapFunction<Row, String>() {
+List<String> pdb_chains_ids_list = mutations.select("pdbId", "chainId").distinct().map(new MapFunction<Row, String>() {
     public String call(Row row) {
         return row.getString(0) + "." + row.getString(1);
     }
 }, Encoders.STRING()).collectAsList();
-System.out.println(pdb_chains_ids);
+HashSet<String> pdb_chains_ids_set = new HashSet<String>(pdb_chains_ids_list);
+System.out.println(pdb_chains_ids_set);
 
 // Load mmtf files for those pdb ids
 JavaPairRDD<String, StructureDataInterface> chains = MmtfReader
-        .downloadMmtfFiles(pdb_ids, sc)
+        .readSequenceFile(path, sc)
+//                .downloadMmtfFiles(pdb_ids, sc)
+        .filter(t -> pdb_ids_set.contains(t._1))
         .flatMapToPair(new StructureToPolymerChains())
-        .filter(t -> pdb_chains_ids.contains(t._1));
+        .filter(t -> pdb_chains_ids_set.contains(t._1));
 
+System.out.println(chains.count());
 ```
