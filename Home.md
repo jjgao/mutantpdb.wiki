@@ -29,5 +29,7 @@ System.out.println(pdb_chains_ids);
 // Load mmtf files for those pdb ids
 JavaPairRDD<String, StructureDataInterface> chains = MmtfReader
         .downloadMmtfFiles(pdb_ids, sc)
-        .flatMapToPair(new StructureToPolymerChains());
+        .flatMapToPair(new StructureToPolymerChains())
+        .filter(t -> pdb_chains_ids.contains(t._1));
+
 ```
