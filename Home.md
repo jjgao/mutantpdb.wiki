@@ -5,41 +5,84 @@ Welcome to the mutantpdb wiki!
 #### Get a list of PDB ids
 
 ```java
-SparkSession ss = SaprkUtils.getSparkSession();
+package mmtf.workshop.mutantpdb;
 
-// Load mutation dataframe
-Dataset<Row> mutations = ss.read().parquet("/home/strokach/working/mmtf-workshop/mutantpdb/target/classes/mutations");
+import org.apache.spark.SparkContext;
+import org.apache.spark.api.java.JavaRDD;
+import org.apache.spark.api.java.JavaSparkContext;
+import org.apache.spark.api.java.function.MapFunction;
+import org.apache.spark.sql.Encoders;
+import org.apache.spark.sql.Dataset;
+import org.apache.spark.sql.Row;
+import mmtf.workshop.mutantpdb.utils.SaprkUtils;
+import edu.sdsc.mmtf.spark.mappers.StructureToPolymerChains;
+import org.apache.spark.api.java.JavaPairRDD;
+import org.apache.spark.api.java.JavaSparkContext;
+import edu.sdsc.mmtf.spark.io.MmtfReader;
+import org.apache.spark.sql.SparkSession;
+import org.rcsb.mmtf.api.StructureDataInterface;
 
-// Get a list of pdb ids (e.g. '1PES')
-List<String> pdb_ids = mutations.select("pdbId").distinct().map(new MapFunction<Row, String>() {
-    public String call(Row row) {
-        return row.getString(0);
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+
+
+/**
+ * Hello world!
+ */
+public class App {
+    public static void main(String[] args) {
+
+        String path = System.getProperty("MMTF_REDUCED");
+        if (path == null) {
+            System.err.println("Environment variable for Hadoop sequence file has not been set");
+            System.exit(-1);
+        }
+
+        //SparkConf conf = new SparkConf().setMaster("local[*]").setAppName(App.class.getSimpleName());
+        //JavaSparkContext sc = new JavaSparkContext(conf);
+
+        SparkSession ss = SaprkUtils.getSparkSession();
+
+        Dataset<Row> mutations = ss.read().parquet("/home/strokach/working/mmtf-workshop/mutantpdb/target/classes/mutations");
+        mutations.show();
+
+        // Create a set of pdb ids (e.g. '1PES')
+        HashSet<String> pdb_ids = new HashSet<String>(mutations.select("pdbId").distinct().map(new MapFunction<Row, String>() {
+            public String call(Row row) {
+                return row.getString(0);
+            }
+        }, Encoders.STRING()).collectAsList());
+        System.out.println(pdb_ids);
+
+        // Create a set of pdb chain ids (e.g. '1PES.C')
+        HashSet<String> pdb_chains_ids = new HashSet<String>(mutations.select("pdbId", "chainId").distinct().map(new MapFunction<Row, String>() {
+            public String call(Row row) {
+                return row.getString(0) + "." + row.getString(1);
+            }
+        }, Encoders.STRING()).collectAsList());
+        System.out.println(pdb_chains_ids);
+
+        SaprkUtils.stopSparkSession();
+//        ss.close();
+
+        JavaSparkContext sc = SaprkUtils.getSparkContext();
+
+        JavaPairRDD<String, StructureDataInterface> chains = MmtfReader
+                .readSequenceFile(path, sc)
+                .filter(t -> pdb_ids.contains(t._1))
+                .flatMapToPair(new StructureToPolymerChains())
+                .filter(t -> pdb_chains_ids.contains(t._1));
+
+        System.out.println(chains.count());
+
+//        chains.foreach(data -> {
+//            System.out.println("model="+data._1() + " label=" + data._2());
+//        });
+
+        sc.close();
+
     }
-}, Encoders.STRING()).collectAsList();
-// Need to create a mutable list so that we can remove missing pdbs
-HashSet<String> pdb_ids_set = new HashSet<String>(pdb_ids);
-pdb_ids_set.remove("4ZWH");
-pdb_ids_set.remove("4ZWK");
-pdb_ids_set.remove("5BPR");
-pdb_ids_set.remove("5BNU");
-System.out.println(pdb_ids_set);
-
-// Get a list of pdb chain ids (e.g. '1PES.C')
-List<String> pdb_chains_ids_list = mutations.select("pdbId", "chainId").distinct().map(new MapFunction<Row, String>() {
-    public String call(Row row) {
-        return row.getString(0) + "." + row.getString(1);
-    }
-}, Encoders.STRING()).collectAsList();
-HashSet<String> pdb_chains_ids_set = new HashSet<String>(pdb_chains_ids_list);
-System.out.println(pdb_chains_ids_set);
-
-// Load mmtf files for those pdb ids
-JavaPairRDD<String, StructureDataInterface> chains = MmtfReader
-        .readSequenceFile(path, sc)
-//                .downloadMmtfFiles(pdb_ids, sc)
-        .filter(t -> pdb_ids_set.contains(t._1))
-        .flatMapToPair(new StructureToPolymerChains())
-        .filter(t -> pdb_chains_ids_set.contains(t._1));
-
-System.out.println(chains.count());
+}
 ```
